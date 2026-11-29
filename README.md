@@ -20,23 +20,24 @@ React 18 · Vite · Tailwind CSS · Framer Motion · GitHub Pages + GitHub API
    - platnost co nejdelší — po vypršení je potřeba nastavení zopakovat
 3. **První nastavení** — otevřete web, vložte token a založte svůj účet (jméno + heslo).
 
-## Účty, admin a personalizace
+## Účty, admin a bezpečnost
 
-- **Admin** — účet z prvního nastavení (u starších instalací první založený účet). V hlavičce má tlačítko „Admin“ se správou týmu: přidání člena (jméno + heslo), odebrání, nastavení nového hesla, udělení a odebrání admin práv, kód týmu. Klienti odebraného člena se uvolní jako volné leady. Poslední admin nejde odebrat ani zbavit práv.
-- **Vytvoření účtu kolegou** — na přihlašovací stránce „Vytvořit účet“: vlastní jméno, heslo a **kód týmu**, který mu pošle admin.
-- **Můj profil** (ikona palety) — zobrazované jméno, role, barva (avatar i akcent celé aplikace), avatar, viditelné sekce dashboardu, výchozí pohled a měna, změna hesla. Nastavení se ukládá k účtu.
-- Data klientů a pipeline jsou pro všechny společná; liší se jen vzhled a rozložení.
-
-Admin práva hlídá aplikace, ne server: všichni členové sdílejí stejný přístup k datům, takže technicky zdatný člen by omezení dokázal obejít. Pro tým, který si věří, to stačí; není to ochrana proti členovi se zlým úmyslem.
+- **Účty zakládá jen admin** (Správa týmu → Přidat člena). Registrace ani kód týmu nejsou. Heslo jde vygenerovat tlačítkem vedle pole.
+- **Hesla**: min. 12 znaků, nesmí obsahovat jméno ani běžná slova, kratší než 16 znaků musí kombinovat typy znaků. Klíč z hesla se odvozuje PBKDF2-SHA256 s 1 000 000 iteracemi.
+- **Přihlášení** platí do zavření okna. Volba „Zapamatovat na tomto zařízení“ ho podrží 30 dní, uložené zašifrované klíčem zařízení, který nejde z prohlížeče vyexportovat.
+- **Po 5 chybných pokusech** se přihlášení na zařízení na chvíli zablokuje.
+- **Content Security Policy**: stránka smí spouštět jen vlastní skripty a posílat data jen na `api.github.com`.
+- **Bezpečnostní reset** (Správa týmu, dole): nový GitHub token, nový klíč dat, nová hesla, jen vybraní členové. Historie dat na větvi `crm-data` se smaže, klienti odebraných členů se uvolní. Po resetu je potřeba na GitHubu **smazat starý token** — až pak je odebraný člen odříznutý úplně.
+- **Můj profil** (ikona palety) — zobrazované jméno, role, barva, avatar, rozložení dashboardu, změna hesla.
 
 ## Jak přihlášení a šifrování funguje
 
 Bez serveru není kde heslo ověřit, proto heslo slouží jako šifrovací klíč:
 
-- `users.json` na větvi `crm-data` obsahuje pro každého člena token a datový klíč, zamčené jeho heslem (PBKDF2, 600 000 iterací + AES-GCM). Správné heslo je odemkne, špatné ne. Stejně je v něm zamčená pozvánka — kódem týmu.
-- `crm.json` na větvi `crm-data` je celý zašifrovaný datovým klíčem (AES-256-GCM). Repozitář je veřejný, ale bez hesla některého člena jsou data nečitelná.
+- `users.json` na větvi `crm-data` obsahuje pro každého člena GitHub token a datový klíč, zamčené jeho heslem (PBKDF2 + AES-GCM). Správné heslo je odemkne, špatné ne.
+- `crm.json` na větvi `crm-data` je celý zašifrovaný datovým klíčem (AES-256-GCM).
 
-Důležité: oba soubory jsou veřejné. Kdo si `users.json` stáhne, může hesla zkoušet hádat u sebe bez omezení počtu pokusů — **používejte dlouhá, neuhodnutelná hesla** (ideálně z generátoru). Aplikace vyžaduje alespoň 10 znaků. Odebrání účtu nezneplatní klíče, které už dotyčný mohl získat — při odchodu člena vytvořte nový token a projděte nastavení znovu (založí se nový datový klíč; stará data je předtím potřeba vyexportovat).
+Omezení bez serveru: `users.json` je veřejně čitelný a hesla z něj jde zkoušet offline, takže síla hesel je hlavní ochrana. Admin práva hlídá aplikace, ne server — všichni členové sdílejí stejný přístup k datům.
 
 ## Jak ukládání funguje
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SEED_CLIENTS, TEAM } from './data';
 import { today } from './lib';
-import { decryptData, encryptData, normCode, openToken, sealToken, userId } from './auth';
+import { decryptData, encryptData, forgetDevice, newDataKey, openSession, openToken, sealSession, sealToken, userId } from './auth';
 
 /* Týmový režim: data žijí zašifrovaná v souboru crm.json na samostatné větvi tohoto repozitáře.
    Členové se hlásí jménem a heslem; heslo odemkne token a datový klíč z users.json. */
@@ -14,9 +14,10 @@ export const remote = Boolean(APP_REPO);
 const API = 'https://api.github.com';
 const FILE = 'crm.json';
 const SESSION_KEY = 'projectwo-crm.session';
+const REMEMBER_KEY = 'projectwo-crm.remember';
+const REMEMBER_DAYS = 30;
 const LOCAL_KEY = 'projectwo-crm.v1';
 export const PALETTE = ['#FF5A0F', '#38BDF8', '#34D399', '#FBBF24', '#F472B6', '#A3E635', '#22D3EE', '#F87171'];
-const AI_AGENT = { id: 'claude', name: 'Claude', role: 'AI outreach agent', color: '#A78BFA', ai: true };
 
 function gh(token, path, opts = {}) {
   return fetch(API + path, {
@@ -72,46 +73,43 @@ export async function verifyAccess(token) {
 
 const dataPath = `/repos/${APP_REPO}/contents/${FILE}`;
 
-/* Založí (nebo přepíše) zašifrovaný datový soubor. Zároveň ověří, že token smí zapisovat. */
-export async function initData(token, key) {
-  const text = await encryptData(key, JSON.stringify({ team: [AI_AGENT], clients: [] }));
-  const existing = await call(token, `${dataPath}?ref=${DATA_BRANCH}`);
-  if (existing.ok) {
-    const { sha } = await existing.json();
-    const res = await call(token, dataPath, { method: 'PUT', body: JSON.stringify({ message: 'CRM: nové nastavení', content: encode(text), branch: DATA_BRANCH, sha }) });
-    await need(res, 'přepis dat', token);
-    return;
-  }
-  // Samostatná větev bez historie kódu: strom → commit → větev.
-  const post = async (path, body) => {
-    const res = await call(token, `/repos/${APP_REPO}/git/${path}`, { method: 'POST', body: JSON.stringify(body) });
-    if (res.status === 422 && path === 'refs') return {}; // větev už existuje, soubor doplní první uložení
-    return (await need(res, `git/${path}`, token)).json();
+const usersPath = `/repos/${APP_REPO}/contents/users.json`;
+const usersFile = (users) => JSON.stringify({ v: 3, users }, null, 2);
+
+/* Zapíše na větev crm-data úplně nový stav (účty + zašifrovaná data) jako commit bez historie
+   a větev na něj přesune. Staré zápisy včetně starých účtů tím z větve zmizí. */
+async function writeFreshBranch(token, files, message) {
+  const post = async (path, body, method = 'POST') => {
+    const res = await call(token, `/repos/${APP_REPO}/git/${path}`, { method, body: JSON.stringify(body) });
+    return (await need(res, `git/${path.split('/')[0]}`, token)).json();
   };
-  const tree = await post('trees', { tree: [{ path: FILE, mode: '100644', type: 'blob', content: text }] });
-  const commit = await post('commits', { message: 'CRM: založení dat', tree: tree.sha, parents: [] });
-  await post('refs', { ref: `refs/heads/${DATA_BRANCH}`, sha: commit.sha });
+  const tree = await post('trees', { tree: Object.entries(files).map(([path, content]) => ({ path, mode: '100644', type: 'blob', content })) });
+  const commit = await post('commits', { message, tree: tree.sha, parents: [] });
+  const exists = (await call(token, `/repos/${APP_REPO}/git/ref/heads/${DATA_BRANCH}`)).ok;
+  if (exists) await post(`refs/heads/${DATA_BRANCH}`, { sha: commit.sha, force: true }, 'PATCH');
+  else await post('refs', { ref: `refs/heads/${DATA_BRANCH}`, sha: commit.sha });
 }
 
-const usersPath = `/repos/${APP_REPO}/contents/users.json`;
+/* První spuštění: prázdná data + účet zakladatele. */
+export async function initCrm(token, key, owner) {
+  await writeFreshBranch(token, {
+    [FILE]: await encryptData(key, JSON.stringify({ team: [], clients: [] })),
+    'users.json': usersFile([owner]),
+  }, 'CRM: založení');
+}
 
-/* Seznam účtů a pozvánka týmu. Leží vedle dat na větvi crm-data (veřejně čitelný, obsah zašifrovaný).
-   Starší instalace ho mají ještě jako statický soubor u aplikace — ten slouží jako záloha pro čtení. */
+/* Seznam účtů. Leží vedle dat na větvi crm-data (veřejně čitelný, tajemství v něm jsou zašifrovaná).
+   `missing` = CRM ještě nebylo založené; `error` = nepodařilo se ho načíst. */
 export async function loadAccounts(token) {
   try {
     const res = await gh(token, `${usersPath}?ref=${DATA_BRANCH}`);
-    if (res.ok) {
-      const file = await res.json();
-      const parsed = JSON.parse(decode(file.content));
-      return { users: parsed.users || [], invite: parsed.invite || null, inviteCode: parsed.inviteCode || null, sha: file.sha };
-    }
-  } catch { /* zkusíme statický soubor */ }
-  try {
-    const res = await fetch(`${import.meta.env.BASE_URL}users.json`, { cache: 'no-store' });
-    const parsed = res.ok ? await res.json() : null;
-    return { users: Array.isArray(parsed?.users) ? parsed.users : [], invite: null, inviteCode: null, sha: null };
+    if (res.status === 404) return { users: [], sha: null, missing: true };
+    if (!res.ok) return { users: [], sha: null, error: true };
+    const file = await res.json();
+    const parsed = JSON.parse(decode(file.content));
+    return { users: Array.isArray(parsed.users) ? parsed.users : [], sha: file.sha };
   } catch {
-    return { users: [], invite: null, inviteCode: null, sha: null };
+    return { users: [], sha: null, error: true };
   }
 }
 
@@ -120,29 +118,43 @@ export async function saveAccounts(token, change) {
   let res;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const current = await loadAccounts(token);
-    const { sha, ...next } = change(current);
+    if (current.error) throw new Error('Nepodařilo se načíst účty. Zkuste to znovu.');
+    const users = change(current.users);
     res = await call(token, usersPath, {
       method: 'PUT',
-      body: JSON.stringify({
-        message: 'CRM: aktualizace účtů',
-        content: encode(JSON.stringify({ v: 2, ...next }, null, 2)),
-        branch: DATA_BRANCH,
-        ...(current.sha ? { sha: current.sha } : {}),
-      }),
+      body: JSON.stringify({ message: 'CRM: aktualizace účtů', content: encode(usersFile(users)), branch: DATA_BRANCH, ...(current.sha ? { sha: current.sha } : {}) }),
     });
-    if (res.ok) return { ...next, sha: (await res.json()).content.sha };
+    if (res.ok) return { users, sha: (await res.json()).content.sha };
     if (res.status !== 409 && res.status !== 422) break;
   }
   await need(res, 'uložení účtů', token);
   return null;
 }
 
-/* Vytvoří novou pozvánku: tajemství zamčené kódem + kód čitelný pro přihlášené členy. */
-export async function buildInvite(code, token, key) {
-  return {
-    invite: await sealToken('invite', code, JSON.stringify({ t: token, k: key })),
-    inviteCode: await encryptData(key, code),
+/* Bezpečnostní reset: nový GitHub token, nový klíč dat, jen vybrané účty, smazaná historie.
+   Kdo zná starý token nebo starý klíč (bývalý člen), se k novým datům nedostane —
+   jakmile vlastník starý token na GitHubu smaže. */
+export async function securityReset({ session, newToken, members }) {
+  const t = newToken.trim();
+  if (t === session.token) throw new Error('Vložte NOVÝ token. Starý zná i odebraný člen, takže by reset nic nezabezpečil.');
+  await verifyAccess(t);
+  // Aktuální data: čteme novým tokenem, rozšifrujeme současným klíčem.
+  const res = await need(await call(t, `${dataPath}?ref=${DATA_BRANCH}`), 'čtení dat', t);
+  const current = JSON.parse(await decryptData(session.key, decode((await res.json()).content)));
+  const keep = new Set(members.map((m) => userId(m.name)));
+  const data = {
+    team: (current.team || []).filter((m) => keep.has(m.id)),
+    clients: (current.clients || []).map((c) => ({
+      ...c,
+      owner: keep.has(c.owner) ? c.owner : null,
+      building: keep.has(c.building) ? c.building : null,
+    })),
   };
+  const k = newDataKey();
+  const secret = JSON.stringify({ t, k });
+  const users = await Promise.all(members.map(async (m) => ({ ...(await sealToken(m.name, m.password, secret)), admin: Boolean(m.admin) })));
+  await writeFreshBranch(t, { [FILE]: await encryptData(k, JSON.stringify(data)), 'users.json': usersFile(users) }, 'CRM: bezpečnostní reset');
+  return { token: t, key: k, users, removedClients: data.clients.filter((c, i) => current.clients[i]?.owner && !c.owner).length };
 }
 
 const BAD_LOGIN = 'Nesprávné jméno nebo heslo.';
@@ -152,71 +164,106 @@ const sameUser = (a, b) => userId(a) === userId(b);
 export const withAdmin = (users) => (users.some((u) => u.admin) ? users : users.map((u, i) => (i === 0 ? { ...u, admin: true } : u)));
 export const isAdmin = (accounts, id) => withAdmin(accounts.users).some((u) => u.admin && userId(u.name) === id);
 
+/* Ochrana proti zkoušení hesel v aplikaci: po 5 chybách pauza, která se prodlužuje. */
+const LOCK_KEY = 'projectwo-crm.lock';
+function lockState() {
+  try { return JSON.parse(localStorage.getItem(LOCK_KEY)) || { fails: 0, until: 0 }; } catch { return { fails: 0, until: 0 }; }
+}
+function setLock(v) { try { localStorage.setItem(LOCK_KEY, JSON.stringify(v)); } catch { /* nic */ } }
+
+function clearStoredSession() {
+  try { sessionStorage.removeItem(SESSION_KEY); } catch { /* nic */ }
+  try { localStorage.removeItem(REMEMBER_KEY); } catch { /* nic */ }
+  try { localStorage.removeItem(SESSION_KEY); } catch { /* starý nešifrovaný formát */ }
+}
+
 export function useSession() {
   const [session, setSession] = useState(null);
-  const [accounts, setAccounts] = useState({ users: [], invite: null, inviteCode: null });
+  const [accounts, setAccounts] = useState({ users: [] });
   const [ready, setReady] = useState(!remote);
+  const [notice, setNotice] = useState('');
 
   useEffect(() => {
     if (!remote) return;
     (async () => {
+      // Starý formát ukládal token a klíč nešifrovaně — smažeme ho, ať po sobě nic neleží.
+      try { localStorage.removeItem(SESSION_KEY); } catch { /* nic */ }
       let saved = null;
-      try { saved = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch { /* nic */ }
+      try { saved = JSON.parse(sessionStorage.getItem(SESSION_KEY)); } catch { /* nic */ }
+      if (!saved) {
+        try {
+          const blob = localStorage.getItem(REMEMBER_KEY);
+          if (blob) {
+            const s = await openSession(blob);
+            saved = s.expires > Date.now() ? s : null;
+            if (!saved) localStorage.removeItem(REMEMBER_KEY);
+          }
+        } catch {
+          try { localStorage.removeItem(REMEMBER_KEY); } catch { /* nic */ }
+        }
+      }
+      const loaded = await loadAccounts(null);
+      setAccounts(loaded);
       const valid = saved?.token && saved?.key && saved?.user?.id;
-      setAccounts(await loadAccounts(valid ? saved.token : null));
-      if (valid) {
+      // Účet mezitím odebraný (nebo reset) = relace neplatí.
+      if (valid && loaded.users.some((u) => userId(u.name) === saved.user.id)) {
         try {
           await verifyAccess(saved.token);
           setSession(saved);
         } catch {
-          try { localStorage.removeItem(SESSION_KEY); } catch { /* nic */ }
+          clearStoredSession();
+          setNotice('Přihlášení vypršelo. Přihlaste se prosím znovu.');
         }
+      } else if (valid) {
+        clearStoredSession();
       }
       setReady(true);
     })();
   }, []);
 
-  const start = useCallback((name, token, key, fresh) => {
+  const start = useCallback(async (name, token, key, remember = false) => {
     const s = { token, key, user: { id: userId(name), name: name.trim() } };
-    try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch { /* přihlášení jen pro tuto návštěvu */ }
-    setSession({ ...s, fresh });
+    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch { /* jen v paměti */ }
+    if (remember) {
+      try { localStorage.setItem(REMEMBER_KEY, await sealSession({ ...s, expires: Date.now() + REMEMBER_DAYS * 864e5 })); } catch { /* bez zapamatování */ }
+    }
+    setNotice('');
+    setSession(s);
   }, []);
 
-  const signIn = useCallback(async (name, password) => {
+  const signIn = useCallback(async (name, password, remember) => {
+    const lock = lockState();
+    if (lock.until > Date.now()) throw new Error(`Příliš mnoho pokusů. Zkuste to znovu za ${Math.ceil((lock.until - Date.now()) / 1000)} s.`);
     const entry = accounts.users.find((u) => sameUser(u.name, name));
-    if (!entry) throw new Error(BAD_LOGIN);
-    let secret;
-    try {
-      secret = JSON.parse(await openToken(entry, password));
-    } catch {
+    let secret = null;
+    if (entry) {
+      try { secret = JSON.parse(await openToken(entry, password)); } catch { secret = null; }
+    }
+    if (!secret) {
+      const fails = lock.fails + 1;
+      setLock({ fails, until: fails >= 5 ? Date.now() + Math.min(300, 30 * 2 ** (fails - 5)) * 1000 : 0 });
       throw new Error(BAD_LOGIN);
     }
+    setLock({ fails: 0, until: 0 });
     await verifyAccess(secret.t);
-    start(entry.name, secret.t, secret.k);
+    await start(entry.name, secret.t, secret.k, remember);
   }, [accounts, start]);
 
-  /* Registrace: kód týmu odemkne přístup, nový člen si ho zamkne vlastním heslem. */
-  const register = useCallback(async ({ name, password, code, color }) => {
-    if (!accounts.invite) throw new Error('Tým zatím nemá kód pro nové členy. Požádejte kolegu, ať ho vytvoří v aplikaci v „Účtech týmu“.');
-    if (accounts.users.some((u) => sameUser(u.name, name))) throw new Error('Účet s tímto jménem už existuje. Zvolte jiné jméno, nebo se přihlaste.');
-    let secret;
-    try {
-      secret = JSON.parse(await openToken(accounts.invite, normCode(code)));
-    } catch {
-      throw new Error('Kód týmu nesouhlasí. Zkontrolujte ho, nebo si od kolegy vyžádejte aktuální.');
-    }
-    const entry = await sealToken(name, password, JSON.stringify(secret));
-    const saved = await saveAccounts(secret.t, (file) => ({ ...file, users: [...file.users.filter((u) => !sameUser(u.name, name)), entry] }));
-    setAccounts(saved);
-    start(name, secret.t, secret.k, { color });
-  }, [accounts, start]);
-
-  const signOut = useCallback(() => {
-    try { localStorage.removeItem(SESSION_KEY); } catch { /* nic */ }
+  const signOut = useCallback((message = '') => {
+    clearStoredSession();
     setSession(null);
+    setNotice(typeof message === 'string' ? message : '');
   }, []);
 
-  return { session, ready, accounts, setAccounts, signIn, register, signOut, start };
+  /* Po bezpečnostním resetu: odhlásí všechna zařízení tohoto prohlížeče a přihlásí znovu. */
+  const restart = useCallback(async (name, token, key, users) => {
+    clearStoredSession();
+    forgetDevice();
+    setAccounts({ users, sha: null });
+    await start(name, token, key, false);
+  }, [start]);
+
+  return { session, ready, accounts, setAccounts, signIn, signOut, start, restart, notice };
 }
 
 /* Změny se drží jako operace, aby šly znovu přehrát nad čerstvými daty kolegů. */
@@ -245,12 +292,14 @@ const loadLocal = () => {
   return SEED_CLIENTS;
 };
 
-export function useCrm(session, onError, accounts) {
+export function useCrm(session, onError, accounts, onRevoked) {
   const [data, setData] = useState(() => (remote ? { team: [], clients: [] } : { team: TEAM, clients: loadLocal() }));
   const [loading, setLoading] = useState(remote);
   const [status, setStatus] = useState('načítám…');
 
-  const base = useRef({ team: [AI_AGENT], clients: [] });
+  const base = useRef({ team: [], clients: [] });
+  const revoked = useRef(onRevoked);
+  revoked.current = onRevoked;
   const sha = useRef(null);
   const etag = useRef(null);
   const ops = useRef([]);
@@ -285,9 +334,14 @@ export function useCrm(session, onError, accounts) {
     if (res.status === 304) return true;
     if (res.status === 404) {
       // Prázdný repozitář nebo první spuštění — soubor vznikne při prvním uložení.
-      base.current = { team: [AI_AGENT], clients: [] };
+      base.current = { team: [], clients: [] };
       sha.current = null;
       return true;
+    }
+    if (res.status === 401) {
+      // Token byl smazán nebo vyměněn (bezpečnostní reset) — tahle relace už neplatí.
+      revoked.current?.();
+      return false;
     }
     if (!res.ok) {
       setStatus('chyba čtení z GitHubu');
@@ -297,14 +351,15 @@ export function useCrm(session, onError, accounts) {
       const file = await res.json();
       const parsed = JSON.parse(await decryptData(key, decode(file.content)));
       base.current = {
-        team: Array.isArray(parsed.team) && parsed.team.length ? parsed.team : [AI_AGENT],
+        team: Array.isArray(parsed.team) ? parsed.team : [],
         clients: Array.isArray(parsed.clients) ? parsed.clients : [],
       };
       sha.current = file.sha;
       etag.current = res.headers.get('etag');
       return true;
     } catch {
-      setStatus('data se nepodařilo rozšifrovat');
+      // Data jsou zašifrovaná jiným klíčem — proběhl bezpečnostní reset.
+      revoked.current?.();
       return false;
     }
   }, [token, key]);
@@ -391,7 +446,7 @@ export function useCrm(session, onError, accounts) {
       if (!alive) return;
       if (!ok) fail.current?.('Nepodařilo se načíst data z GitHubu.');
       else if (!base.current.team.some((m) => m.id === me.id)) {
-        push({ type: 'member', member: { id: me.id, name: me.name, role: 'Člen týmu', ai: false, color: session.fresh?.color } });
+        push({ type: 'member', member: { id: me.id, name: me.name, role: 'Člen týmu', ai: false } });
       } else setStatus('synchronizováno');
       render();
       setLoading(false);

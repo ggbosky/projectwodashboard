@@ -4,6 +4,7 @@ import { Columns3, Globe, List, Palette, LoaderCircle, LogOut, MapPin, Plus, Rot
 import { RATES } from './data';
 import { fixStage, fromCZK, getTeam, memberOf, money, norm, setTeam, stageOf, toCZK, today } from './lib';
 import { isAdmin, remote, useCrm, useSession } from './store';
+import { userId as userIdOf } from './auth';
 import { Avatar, LinkedInGlyph, Logo, LogoMark, Segmented } from './components/ui';
 import { Kpis, TeamCards } from './components/Dashboard';
 import { BUILD_STAGE, Kanban, ListView } from './components/Pipeline';
@@ -60,13 +61,15 @@ function Crm({ session, auth }) {
     toastTimer.current = setTimeout(() => setToast(null), 2800);
   }, []);
 
-  const store = useCrm(session, (text) => notify(text, true), auth.accounts);
+  const store = useCrm(session, (text) => notify(text, true), auth.accounts, () => auth.signOut('Přístup byl změněn (bezpečnostní reset nebo nový token). Přihlaste se znovu.'));
   const { patch } = store;
   const clients = useMemo(() => store.clients.map(fixStage), [store.clients]);
-  setTeam(store.team); // registr pro memberOf() v celé aplikaci
+  // V týmu jsou jen lidé s platným účtem — odebraní členové ani staré profily se nezobrazují.
+  const accountIds = useMemo(() => new Set(auth.accounts.users.map((u) => userIdOf(u.name))), [auth.accounts.users]);
+  setTeam(remote ? store.team.filter((m) => accountIds.has(m.id)) : store.team); // registr pro memberOf() v celé aplikaci
   const team = getTeam();
   // V ostrém režimu vystupuje každý za sebe; přepnout se lze jen na AI agenta bez vlastního účtu.
-  const actAs = remote ? team.filter((m) => m.id === uid || m.ai) : team;
+  const actAs = remote ? team.filter((m) => m.id === uid) : team;
   const meName = memberOf(me)?.name ?? 'Vy';
 
   useEffect(() => {
@@ -267,6 +270,7 @@ function Crm({ session, auth }) {
               onChange={setCurrency}
               options={[{ value: 'CZK', label: 'Kč' }, { value: 'EUR', label: 'EUR' }, { value: 'USD', label: 'USD' }]}
             />
+            {actAs.length > 1 && (
             <div className="flex items-center gap-1 rounded-xl border border-white/[0.08] bg-white/[0.03] p-1" role="radiogroup" aria-label="Pracuji jako">
               <span className="hidden pl-2 pr-1 text-[11px] text-zinc-500 lg:inline">Pracuji jako</span>
               {actAs.map((m) => (
@@ -283,6 +287,7 @@ function Crm({ session, auth }) {
                 </button>
               ))}
             </div>
+            )}
             <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }} className="btn-primary" onClick={() => setAdding(true)}>
               <Plus size={16} /> Nový klient
               <span className="hidden items-center gap-1 border-l border-black/20 pl-2 text-black/70 sm:flex"><LinkedInGlyph size={13} /> Import</span>

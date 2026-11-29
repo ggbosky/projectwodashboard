@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Check, Copy, Download, ExternalLink, KeyRound, LoaderCircle, Lock, RefreshCw, ShieldCheck, Ticket, Trash2, User, UserPlus, X } from 'lucide-react';
-import { MIN_PASSWORD, decryptData, newDataKey, newInviteCode, sealToken, userId } from '../auth';
-import { APP_REPO, PALETTE, buildInvite, initData, saveAccounts, verifyAccess, withAdmin } from '../store';
+import { AlertTriangle, Check, Download, ExternalLink, KeyRound, LoaderCircle, Lock, RefreshCw, ShieldAlert, ShieldCheck, Trash2, User, UserPlus, X } from 'lucide-react';
+import { MIN_PASSWORD, generatePassword, newDataKey, passwordProblem, sealToken, userId } from '../auth';
+import { APP_REPO, PALETTE, initCrm, saveAccounts, securityReset, verifyAccess, withAdmin } from '../store';
 import { memberOf } from '../lib';
 import { Shell } from './Modals';
-import { Avatar, LogoMark, Segmented } from './ui';
+import { Avatar, LogoMark } from './ui';
 
 const isDesktopApp = typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent);
 
@@ -104,82 +104,57 @@ const Submit = ({ busy, children }) => (
   </button>
 );
 
-/* Přihlášení + vytvoření vlastního účtu. */
-function Entrance({ auth }) {
-  const [mode, setMode] = useState('login');
-  const [f, setF] = useState({ name: '', password: '', code: '', color: PALETTE[1] });
+const TOKEN_HELP = (
+  <>
+    Fine-grained token pro repozitář <b className="font-medium text-zinc-300">{APP_REPO}</b> s právem <b className="font-medium text-zinc-300">Contents: Read and write</b>.{' '}
+    <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-sky-400 hover:text-sky-300">
+      Vytvořit <ExternalLink size={11} />
+    </a>
+  </>
+);
+
+/* Přihlášení. Účty zakládá jen admin — registrace není. */
+function Login({ auth }) {
+  const [f, setF] = useState({ name: '', password: '', remember: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
 
   const submit = async (e) => {
     e.preventDefault();
-    if (mode === 'register') {
-      if (userId(f.name).length < 2) return setError('Zadejte jméno.');
-      if (f.password.length < MIN_PASSWORD) return setError(`Heslo musí mít alespoň ${MIN_PASSWORD} znaků.`);
-    }
     setBusy(true);
     setError('');
     try {
-      if (mode === 'login') await auth.signIn(f.name, f.password);
-      else await auth.register(f);
+      await auth.signIn(f.name, f.password, f.remember);
     } catch (err) {
       setError(err.message);
       setBusy(false);
     }
-    return undefined;
   };
 
   return (
     <Frame>
       <h1 className="mt-7 font-display text-3xl font-semibold leading-tight tracking-tight">
-        {mode === 'login' ? 'Vítejte ' : 'Přidejte se '}
-        <span className="font-serif text-[1.12em] font-normal italic text-brand">{mode === 'login' ? 'zpět' : 'k týmu'}</span>.
+        Vítejte <span className="font-serif text-[1.12em] font-normal italic text-brand">zpět</span>.
       </h1>
       <p className="mt-1.5 flex items-center gap-1.5 text-sm text-zinc-500"><Lock size={13} /> Interní nástroj — jen pro členy týmu.</p>
+      {auth.notice && <p className="mt-4 rounded-xl border border-amber-300/30 bg-amber-400/10 px-3 py-2 text-sm text-amber-100">{auth.notice}</p>}
 
-      <div className="mt-6">
-        <Segmented
-          id="auth"
-          value={mode}
-          onChange={(m) => { setMode(m); setError(''); }}
-          options={[{ value: 'login', label: 'Přihlášení' }, { value: 'register', label: 'Vytvořit účet' }]}
-        />
-      </div>
-
-      <form onSubmit={submit} className="mt-5 space-y-4">
-        <Field id="a-name" label="Jméno" icon={<User size={15} />} autoFocus autoComplete="username" placeholder="Marek" value={f.name} onChange={set('name')} />
-        <Field
-          id="a-pass"
-          label={mode === 'login' ? 'Heslo' : `Heslo (min. ${MIN_PASSWORD} znaků)`}
-          icon={<KeyRound size={15} />}
-          type="password"
-          autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-          placeholder="••••••••••"
-          value={f.password}
-          onChange={set('password')}
-        />
-        {mode === 'register' && (
-          <>
-            <div>
-              <Field id="a-code" label="Kód týmu" icon={<Ticket size={15} />} autoComplete="off" spellCheck={false} placeholder="XXXX-XXXX-XXXX-XXXX" value={f.code} onChange={set('code')} />
-              <p className="mt-1.5 text-xs text-zinc-500">Kód vám pošle admin týmu.</p>
-            </div>
-            <div>
-              <span className="label">Vaše barva</span>
-              <Swatches value={f.color} onChange={(color) => setF((p) => ({ ...p, color }))} />
-              <p className="mt-1.5 text-xs text-zinc-500">Avatar, ikonu, roli a rozložení si upravíte po přihlášení v profilu.</p>
-            </div>
-          </>
-        )}
+      <form onSubmit={submit} className="mt-6 space-y-4">
+        <Field id="a-name" label="Jméno" icon={<User size={15} />} autoFocus autoComplete="username" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+        <Field id="a-pass" label="Heslo" icon={<KeyRound size={15} />} type="password" autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+        <label className="flex cursor-pointer items-start gap-2 text-sm text-zinc-400">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[rgb(var(--brand))]" checked={f.remember} onChange={(e) => setF({ ...f, remember: e.target.checked })} />
+          <span>Zapamatovat na tomto zařízení (30 dní)<span className="block text-xs text-zinc-600">Jen na vlastním počítači. Jinak vás aplikace odhlásí po zavření.</span></span>
+        </label>
         <ErrorBox>{error}</ErrorBox>
-        <Submit busy={busy}>{mode === 'login' ? 'Přihlásit se' : 'Vytvořit účet'}</Submit>
+        <Submit busy={busy}>Přihlásit se</Submit>
       </form>
+      <p className="mt-5 text-center text-xs text-zinc-600">Nemáte účet? Založí vám ho admin týmu.</p>
     </Frame>
   );
 }
 
-/* Úplně první spuštění: vlastník vloží GitHub token a založí svůj účet. */
+/* Úplně první spuštění (CRM ještě neexistuje): vlastník vloží GitHub token a založí svůj účet. */
 function Setup({ auth }) {
   const [f, setF] = useState({ token: '', name: '', password: '' });
   const [busy, setBusy] = useState(false);
@@ -189,18 +164,18 @@ function Setup({ auth }) {
   const submit = async (e) => {
     e.preventDefault();
     if (userId(f.name).length < 2) return setError('Zadejte jméno.');
-    if (f.password.length < MIN_PASSWORD) return setError(`Heslo musí mít alespoň ${MIN_PASSWORD} znaků.`);
+    const weak = passwordProblem(f.name, f.password);
+    if (weak) return setError(weak);
     setBusy(true);
     setError('');
     try {
       const t = f.token.trim();
       const k = newDataKey();
       await verifyAccess(t);
-      await initData(t, k);
       const owner = { ...(await sealToken(f.name, f.password, JSON.stringify({ t, k }))), admin: true };
-      const invite = await buildInvite(newInviteCode(), t, k);
-      auth.setAccounts(await saveAccounts(t, () => ({ users: [owner], ...invite })));
-      auth.start(f.name, t, k);
+      await initCrm(t, k, owner);
+      auth.setAccounts({ users: [owner] });
+      await auth.start(f.name, t, k);
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -213,20 +188,15 @@ function Setup({ auth }) {
       <h1 className="mt-7 font-display text-3xl font-semibold leading-tight tracking-tight">
         První <span className="font-serif text-[1.12em] font-normal italic text-brand">nastavení</span>
       </h1>
-      <p className="mt-1.5 text-sm leading-relaxed text-zinc-500">Děláte jen jednou. Stanete se adminem — členy pak přidáte sami, nebo si účty vytvoří pomocí kódu týmu.</p>
+      <p className="mt-1.5 text-sm leading-relaxed text-zinc-500">Děláte jen jednou. Stanete se adminem a účty dalším členům založíte v aplikaci.</p>
       <form onSubmit={submit} className="mt-6 space-y-4">
         <div>
           <label className="label" htmlFor="s-token">GitHub token</label>
           <input id="s-token" type="password" className="field font-mono" required autoComplete="off" spellCheck={false} placeholder="github_pat_…" value={f.token} onChange={set('token')} />
-          <p className="mt-1.5 text-xs leading-relaxed text-zinc-500">
-            Token pro repozitář <b className="font-medium text-zinc-300">{APP_REPO}</b> s právem <b className="font-medium text-zinc-300">Contents: Read and write</b>. Uloží se jen zašifrovaně.{' '}
-            <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-sky-400 hover:text-sky-300">
-              Vytvořit <ExternalLink size={11} />
-            </a>
-          </p>
+          <p className="mt-1.5 text-xs leading-relaxed text-zinc-500">{TOKEN_HELP}</p>
         </div>
-        <Field id="s-name" label="Vaše jméno" icon={<User size={15} />} autoComplete="username" placeholder="Marek" value={f.name} onChange={set('name')} />
-        <Field id="s-pass" label={`Heslo (min. ${MIN_PASSWORD} znaků)`} icon={<KeyRound size={15} />} type="password" autoComplete="new-password" placeholder="••••••••••" value={f.password} onChange={set('password')} />
+        <Field id="s-name" label="Vaše jméno" icon={<User size={15} />} autoComplete="username" value={f.name} onChange={set('name')} />
+        <Field id="s-pass" label={`Heslo (min. ${MIN_PASSWORD} znaků)`} icon={<KeyRound size={15} />} type="password" autoComplete="new-password" value={f.password} onChange={set('password')} />
         <ErrorBox>{error}</ErrorBox>
         <Submit busy={busy}>Založit CRM</Submit>
       </form>
@@ -234,36 +204,154 @@ function Setup({ auth }) {
   );
 }
 
-export default function Auth({ auth }) {
-  return auth.accounts.users.length ? <Entrance auth={auth} /> : <Setup auth={auth} />;
+function LoadError() {
+  return (
+    <Frame>
+      <div className="mt-7 flex items-start gap-3 rounded-xl border border-amber-300/30 bg-amber-400/10 p-3 text-sm text-amber-100">
+        <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+        Nepodařilo se načíst seznam účtů z GitHubu. Zkontrolujte připojení k internetu.
+      </div>
+      <button className="btn-primary mt-4 w-full" onClick={() => window.location.reload()}><RefreshCw size={15} /> Zkusit znovu</button>
+    </Frame>
+  );
 }
 
-/* Správa týmu — jen pro admina: přidání a odebrání členů, hesla, admin práva, kód týmu. */
+export default function Auth({ auth }) {
+  if (auth.accounts.error) return <LoadError />;
+  return auth.accounts.missing ? <Setup auth={auth} /> : <Login auth={auth} />;
+}
+
+/* Pole s heslem + tlačítko na vygenerování silného hesla. */
+function PasswordInput({ value, onChange, label, show }) {
+  return (
+    <div className="flex gap-2">
+      <input className="field font-mono" type={show ? 'text' : 'password'} placeholder={`Heslo (min. ${MIN_PASSWORD})`} aria-label={label} autoComplete="new-password" value={value} onChange={(e) => onChange(e.target.value)} />
+      <button type="button" className="btn-ghost shrink-0 !px-2.5" title="Vygenerovat silné heslo" aria-label={`Vygenerovat: ${label}`} onClick={() => onChange(generatePassword())}><RefreshCw size={14} /></button>
+    </div>
+  );
+}
+
+/* Bezpečnostní reset: nový token + nový klíč dat + jen vybraní členové, smazaná historie. */
+function SecurityReset({ session, auth, users, onDone }) {
+  const [open, setOpen] = useState(false);
+  const [token, setToken] = useState('');
+  const [rows, setRows] = useState(() => users.map((u) => ({ name: u.name, keep: true, admin: Boolean(u.admin), password: '' })));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState(null);
+  const setRow = (i, patch) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const selfId = session.user.id;
+
+  const run = async (e) => {
+    e.preventDefault();
+    const kept = rows.filter((r) => r.keep);
+    if (!kept.some((r) => userId(r.name) === selfId)) return setError('Sami sebe musíte ponechat.');
+    if (!kept.some((r) => r.admin)) return setError('Aspoň jeden ponechaný člen musí být admin.');
+    for (const r of kept) {
+      const weak = passwordProblem(r.name, r.password);
+      if (weak) return setError(`${r.name}: ${weak}`);
+    }
+    const removed = rows.filter((r) => !r.keep).map((r) => r.name);
+    if (!window.confirm(`Provést bezpečnostní reset?\n\nZůstanou: ${kept.map((r) => r.name).join(', ')}${removed.length ? `\nOdeberou se: ${removed.join(', ')}` : ''}\n\nVšichni se budou muset přihlásit znovu novým heslem.`)) return undefined;
+    setBusy(true);
+    setError('');
+    try {
+      const done = await securityReset({ session, newToken: token, members: kept });
+      setResult({ kept: kept.map((r) => ({ name: r.name, password: r.password })), removed, freed: done.removedClients });
+      await auth.restart(session.user.name, done.token, done.key, done.users);
+      onDone?.();
+    } catch (err) {
+      setError(err.message || 'Reset se nepodařil. Data zůstala beze změny.');
+    }
+    setBusy(false);
+    return undefined;
+  };
+
+  if (result) {
+    return (
+      <div className="mt-5 rounded-2xl border border-emerald-400/40 bg-emerald-400/10 p-4 text-sm">
+        <div className="flex items-center gap-2 font-semibold text-emerald-200"><ShieldCheck size={16} /> Reset hotový</div>
+        <p className="mt-2 text-zinc-300">Předejte nová hesla (soukromě):</p>
+        <ul className="mt-1 space-y-1 font-mono text-xs">
+          {result.kept.map((r) => <li key={r.name}><b className="font-sans">{r.name}</b>: {r.password}</li>)}
+        </ul>
+        {result.removed.length > 0 && <p className="mt-2 text-zinc-400">Odebráni: {result.removed.join(', ')}{result.freed ? ` · ${result.freed} jejich klientů je teď volných` : ''}.</p>}
+        <p className="mt-3 rounded-xl border border-amber-300/40 bg-amber-400/10 p-2.5 text-amber-100">
+          <b>Poslední krok:</b> na GitHubu v{' '}
+          <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noreferrer" className="underline">Settings → Personal access tokens</a>{' '}
+          smažte (Delete) starý token. Dokud existuje, zná ho i odebraný člen.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-5 rounded-2xl border border-red-400/30 bg-red-500/[0.06] p-4">
+      <button type="button" className="flex w-full items-center gap-2 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <ShieldAlert size={16} className="text-red-300" />
+        <span className="flex-1">
+          <span className="block text-sm font-semibold text-red-100">Bezpečnostní reset</span>
+          <span className="block text-xs text-zinc-400">Nový token, nový klíč dat, nová hesla. Odebraní členové přijdou o přístup úplně.</span>
+        </span>
+      </button>
+      {open && (
+        <form onSubmit={run} className="mt-4 space-y-4">
+          <ol className="list-decimal space-y-1 pl-5 text-xs leading-relaxed text-zinc-400">
+            <li>Na GitHubu vytvořte <b className="text-zinc-200">nový</b> token. {TOKEN_HELP}</li>
+            <li>Vyberte, kdo zůstává, a každému nastavte nové heslo.</li>
+            <li>Po resetu na GitHubu smažte starý token.</li>
+          </ol>
+          <div>
+            <label className="label" htmlFor="r-token">Nový GitHub token</label>
+            <input id="r-token" type="password" className="field font-mono" required autoComplete="off" spellCheck={false} placeholder="github_pat_…" value={token} onChange={(e) => setToken(e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <span className="label">Členové po resetu</span>
+            {rows.map((r, i) => (
+              <div key={r.name} className={`rounded-xl border p-3 ${r.keep ? 'border-white/[0.08] bg-white/[0.03]' : 'border-red-400/30 bg-red-500/10 opacity-70'}`}>
+                <div className="flex items-center gap-3 text-sm">
+                  <label className="flex flex-1 cursor-pointer items-center gap-2 font-medium">
+                    <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--brand))]" checked={r.keep} disabled={userId(r.name) === selfId} onChange={(e) => setRow(i, { keep: e.target.checked })} aria-label={`Ponechat ${r.name}`} />
+                    {r.name} {!r.keep && <span className="text-xs font-normal text-red-300">bude odebrán</span>}
+                  </label>
+                  {r.keep && (
+                    <label className="flex cursor-pointer items-center gap-1.5 text-xs text-zinc-400">
+                      <input type="checkbox" className="h-3.5 w-3.5 accent-[rgb(var(--brand))]" checked={r.admin} onChange={(e) => setRow(i, { admin: e.target.checked })} aria-label={`Admin ${r.name}`} /> admin
+                    </label>
+                  )}
+                </div>
+                {r.keep && <div className="mt-2"><PasswordInput value={r.password} onChange={(v) => setRow(i, { password: v })} label={`Nové heslo pro ${r.name}`} show /></div>}
+              </div>
+            ))}
+          </div>
+          <ErrorBox>{error}</ErrorBox>
+          <button className="flex w-full items-center justify-center gap-2 rounded-xl bg-red-500 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-red-400 disabled:opacity-60" disabled={busy || !token.trim()}>
+            {busy ? <LoaderCircle size={15} className="animate-spin" /> : <ShieldAlert size={15} />} Provést bezpečnostní reset
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/* Správa týmu — jen pro admina: členové, hesla, admin práva, bezpečnostní reset. */
 export function AdminModal({ session, auth, clients, onRemoveMember, onClose, notify }) {
   const users = withAdmin(auth.accounts.users);
   const admins = users.filter((u) => u.admin).length;
-  const [code, setCode] = useState('');
   const [f, setF] = useState({ name: '', password: '', admin: false });
   const [resetFor, setResetFor] = useState(null);
   const [newPass, setNewPass] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [removedSome, setRemovedSome] = useState(false);
   const secret = JSON.stringify({ t: session.token, k: session.key });
 
-  useEffect(() => {
-    let alive = true;
-    if (!auth.accounts.inviteCode) setCode('');
-    else decryptData(session.key, auth.accounts.inviteCode).then((c) => alive && setCode(c)).catch(() => alive && setCode(''));
-    return () => { alive = false; };
-  }, [auth.accounts.inviteCode, session.key]);
-
-  // Každá změna vychází z čerstvého seznamu na GitHubu a zapisuje admin práva výslovně.
   const apply = async (change, done) => {
     setBusy(true);
     setError('');
     let ok = true;
     try {
-      auth.setAccounts(await saveAccounts(session.token, (file) => change({ ...file, users: withAdmin(file.users) })));
+      auth.setAccounts(await saveAccounts(session.token, (list) => change(withAdmin(list))));
       notify(done);
     } catch (err) {
       setError(err.message || 'Změnu se nepodařilo uložit. Zkuste to znovu.');
@@ -272,26 +360,23 @@ export function AdminModal({ session, auth, clients, onRemoveMember, onClose, no
     setBusy(false);
     return ok;
   };
-  const mapUser = (name, fn) => (file) => ({ ...file, users: file.users.map((u) => (u.name === name ? fn(u) : u)) });
-
-  const rotate = async () => {
-    const invite = await buildInvite(newInviteCode(), session.token, session.key);
-    await apply((file) => ({ ...file, ...invite }), 'Nový kód týmu je připravený');
-  };
+  const mapUser = (name, fn) => (list) => list.map((u) => (u.name === name ? fn(u) : u));
 
   const addMember = async (e) => {
     e.preventDefault();
     if (userId(f.name).length < 2) return setError('Zadejte jméno nového člena.');
     if (users.some((u) => userId(u.name) === userId(f.name))) return setError('Účet s tímto jménem už existuje.');
-    if (f.password.length < MIN_PASSWORD) return setError(`Heslo musí mít alespoň ${MIN_PASSWORD} znaků.`);
+    const weak = passwordProblem(f.name, f.password);
+    if (weak) return setError(weak);
     const entry = { ...(await sealToken(f.name, f.password, secret)), admin: f.admin };
-    if (await apply((file) => ({ ...file, users: [...file.users, entry] }), `Účet ${entry.name} vytvořen`)) setF({ name: '', password: '', admin: false });
+    if (await apply((list) => [...list, entry], `Účet ${entry.name} vytvořen — předejte mu jméno a heslo`)) setF({ name: '', password: '', admin: false });
     return undefined;
   };
 
   const resetPassword = async (e, u) => {
     e.preventDefault();
-    if (newPass.length < MIN_PASSWORD) return setError(`Heslo musí mít alespoň ${MIN_PASSWORD} znaků.`);
+    const weak = passwordProblem(u.name, newPass);
+    if (weak) return setError(weak);
     const entry = await sealToken(u.name, newPass, secret);
     if (await apply(mapUser(u.name, (x) => ({ ...entry, name: x.name, admin: x.admin })), `Nové heslo pro ${u.name} nastaveno`)) { setResetFor(null); setNewPass(''); }
     return undefined;
@@ -300,8 +385,11 @@ export function AdminModal({ session, auth, clients, onRemoveMember, onClose, no
   const removeUser = async (u) => {
     const owned = clients.filter((c) => c.owner === userId(u.name)).length;
     const note = owned ? ` Jeho ${owned} klientů se uvolní jako volné leady.` : '';
-    if (!window.confirm(`Odebrat člena ${u.name}?${note}`)) return;
-    if (await apply((file) => ({ ...file, users: file.users.filter((x) => x.name !== u.name) }), `Člen ${u.name} odebrán`)) onRemoveMember(userId(u.name));
+    if (!window.confirm(`Odebrat člena ${u.name}?${note}\n\nPro úplné odříznutí pak proveďte bezpečnostní reset.`)) return;
+    if (await apply((list) => list.filter((x) => x.name !== u.name), `Člen ${u.name} odebrán`)) {
+      onRemoveMember(userId(u.name));
+      setRemovedSome(true);
+    }
   };
 
   return (
@@ -336,6 +424,7 @@ export function AdminModal({ session, auth, clients, onRemoveMember, onClose, no
                     </div>
                     <div className="truncate text-xs text-zinc-500">
                       {profile ? `${profile.role} · ${clients.filter((c) => c.owner === id).length} klientů` : 'Zatím se nepřihlásil'}
+                      {u.it ? '' : ' · starší zabezpečení hesla'}
                     </div>
                   </div>
                   <button
@@ -357,7 +446,7 @@ export function AdminModal({ session, auth, clients, onRemoveMember, onClose, no
                 </div>
                 {resetFor === u.name && (
                   <form onSubmit={(e) => resetPassword(e, u)} className="mt-3 flex gap-2">
-                    <input className="field" type="password" autoFocus placeholder={`Nové heslo pro ${u.name} (min. ${MIN_PASSWORD})`} aria-label={`Nové heslo pro ${u.name}`} autoComplete="new-password" value={newPass} onChange={(e) => setNewPass(e.target.value)} />
+                    <div className="flex-1"><PasswordInput value={newPass} onChange={setNewPass} label={`Nové heslo pro ${u.name}`} show /></div>
                     <button className="btn-primary shrink-0 disabled:opacity-60" disabled={busy || !newPass}>Uložit</button>
                   </form>
                 )}
@@ -366,12 +455,17 @@ export function AdminModal({ session, auth, clients, onRemoveMember, onClose, no
           })}
         </ul>
 
+        {removedSome && (
+          <p className="mt-3 flex items-start gap-2 rounded-xl border border-amber-300/30 bg-amber-400/10 p-3 text-xs leading-relaxed text-amber-100">
+            <AlertTriangle size={15} className="mt-px shrink-0" />
+            Odebraný člen se už nepřihlásí, ale jeho prohlížeč může znát přístupový klíč. Pro úplné odříznutí proveďte bezpečnostní reset níže.
+          </p>
+        )}
+
         <form onSubmit={addMember} className="mt-5 space-y-3">
           <span className="label">Přidat člena</span>
-          <div className="grid grid-cols-2 gap-2">
-            <input className="field" placeholder="Jméno" aria-label="Jméno nového člena" autoComplete="off" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-            <input className="field" type="password" placeholder={`Heslo (min. ${MIN_PASSWORD})`} aria-label="Heslo nového člena" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
-          </div>
+          <input className="field" placeholder="Jméno" aria-label="Jméno nového člena" autoComplete="off" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+          <PasswordInput value={f.password} onChange={(password) => setF({ ...f, password })} label="Heslo nového člena" show />
           <label className="flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
             <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--brand))]" checked={f.admin} onChange={(e) => setF({ ...f, admin: e.target.checked })} />
             Dát admin práva
@@ -380,25 +474,10 @@ export function AdminModal({ session, auth, clients, onRemoveMember, onClose, no
           <button className="btn-primary w-full disabled:opacity-60" disabled={busy || !f.name.trim() || !f.password}>
             {busy ? <LoaderCircle size={15} className="animate-spin" /> : <UserPlus size={15} />} Vytvořit účet
           </button>
-          <p className="text-xs leading-relaxed text-zinc-500">Jméno a heslo předejte kolegovi; heslo, barvu a vzhled si pak změní sám v profilu.</p>
+          <p className="text-xs leading-relaxed text-zinc-500">Registrace je vypnutá — dovnitř se dostane jen ten, komu účet založí admin. Heslo předejte soukromě; kolega si ho pak změní v profilu.</p>
         </form>
 
-        <div className="mt-5 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4">
-          <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-400"><Ticket size={13} /> Kód týmu — kolega si účet vytvoří sám</div>
-          {code ? (
-            <div className="mt-2 flex items-center gap-2">
-              <code className="flex-1 select-all rounded-xl bg-black/40 px-3 py-2 text-center font-mono text-[15px] tracking-wider" data-testid="invite-code">{code}</code>
-              <button className="btn-ghost !p-2.5" aria-label="Zkopírovat kód" onClick={() => navigator.clipboard?.writeText(code).then(() => notify('Kód zkopírován'), () => notify('Kód se nepodařilo zkopírovat', true))}>
-                <Copy size={15} />
-              </button>
-              <button className="btn-ghost !p-2.5" aria-label="Vygenerovat nový kód" title="Vygenerovat nový kód (starý přestane platit)" disabled={busy} onClick={rotate}>
-                <RefreshCw size={15} />
-              </button>
-            </div>
-          ) : (
-            <button className="btn-ghost mt-3 w-full disabled:opacity-60" disabled={busy} onClick={rotate}>Vytvořit kód týmu</button>
-          )}
-        </div>
+        <SecurityReset session={session} auth={auth} users={users} onDone={() => notify('Bezpečnostní reset hotový')} />
       </div>
     </Shell>
   );

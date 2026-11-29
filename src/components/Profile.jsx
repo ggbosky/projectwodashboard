@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { LoaderCircle, X } from 'lucide-react';
-import { MIN_PASSWORD, sealToken, userId } from '../auth';
+import { MIN_PASSWORD, passwordProblem, sealToken, userId } from '../auth';
 import { saveAccounts } from '../store';
 import { memberOf } from '../lib';
 import { ErrorBox, Swatches } from './Auth';
@@ -42,7 +42,8 @@ export default function ProfileModal({ session, auth, onUpdate, onClose, notify 
 
   const changePassword = async (e) => {
     e.preventDefault();
-    if (pw.a.length < MIN_PASSWORD) return setError(`Heslo musí mít alespoň ${MIN_PASSWORD} znaků.`);
+    const weak = passwordProblem(session.user.name, pw.a);
+    if (weak) return setError(weak);
     if (pw.a !== pw.b) return setError('Hesla se neshodují.');
     setBusy(true);
     setError('');
