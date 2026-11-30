@@ -1,5 +1,5 @@
 {
-  "v": 2,
+  "v": 3,
   "users": [
     {
       "name": "Karel",
@@ -13,19 +13,6 @@
       "salt": "wNO84X2XaXuzwRORDZ+sKw==",
       "iv": "+xHVHsvzxYaXWH+L",
       "data": "DCToBLTPEBQqEphsqiYU3kNvEaS/47uMH5PuIMhlMmDKnlBO0/QfDkaI8zRa+07+7roLSX9fdFPdgIvyYsf5Lr/6eSwGCrZcku8dGqZU7t/D8hA5B72S33zgI6OVN3nXPTXl38GGzNs6QBLRngmAdxGYbER+Ebae6yHL3ZlQWLH3EvDR0K3TSghdfMJcgfQu2b46tNpOBXuKVfIIgjwIZypDQmMjuG1j"
-    },
-    {
-      "name": "Jakub",
-      "salt": "uxKD/45+BPOezduGyWpQWA==",
-      "iv": "dO+G2O6cs/TaqTnk",
-      "data": "LHAJ+/FLcrk0ejrN8hZK/jl78/NEwAzJIVqLJPcmg/77An4L0aNVOwvPsiNjnl1fykPpV92CO4H2PCuNPDFy1Z/a2Fu8BaHKAJGutPmjubb9EGYanudHYbGXeW6jAzQJLyOOorBQg/3Y3JdvYxl4yvVVbfSPQEGEMd2Rlr2q0b5ITso3oRT9K+yLMlaiDmz/6k9qMHGrqLRk74qHEtLy6s9Z6OqPF4K5"
     }
-  ],
-  "invite": {
-    "name": "invite",
-    "salt": "4MQ56rN7JKzMbBgqM9hmBg==",
-    "iv": "bnnmA/w9k3AaPio2",
-    "data": "isyLqSmcRcsyPJnOf1faUzoh1vse7snhWbKxlQMYujfNBABBBIzv3MTndvylQtU6KSLqV3C/BYHXvQ7mqMqLaK+kOVRxLenCddzBb6Dm98lrMELG1KY1gA90GunZOGqFztMHV9e4wh7V5S+cXc2Uj2YXdyJQre9wAt18gO5iimB54RDDC8OYYhVuUktMBCT+FUo6AGQa2enV912Hc5IYfJHZVqTqY5ml"
-  },
-  "inviteCode": "{\"v\":1,\"iv\":\"N4FNfWvV4NXRKNUb\",\"data\":\"gN+HNvKxD7V3yGFChYZv04SfybvGdzo4aULX6BfaTVag0nw=\"}"
+  ]
 }
