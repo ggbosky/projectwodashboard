@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
-import { Columns3, Globe, List, Palette, LoaderCircle, LogOut, MapPin, Plus, RotateCcw, Search, ShieldCheck, UserCog, X } from 'lucide-react';
+import { Columns3, Globe, List, Palette, PhoneCall, LoaderCircle, LogOut, MapPin, Plus, RotateCcw, Search, ShieldCheck, UserCog, X } from 'lucide-react';
 import { RATES } from './data';
 import { fixStage, fromCZK, getTeam, memberOf, money, norm, setTeam, stageOf, toCZK, today } from './lib';
 import { isAdmin, remote, useCrm, useSession } from './store';
@@ -11,6 +11,8 @@ import { BUILD_STAGE, Kanban, ListView } from './components/Pipeline';
 import Drawer from './components/Drawer';
 import Auth, { AdminModal } from './components/Auth';
 import ProfileModal from './components/Profile';
+import CallerApp from './components/CallerApp';
+import CallersAdmin from './components/CallersAdmin';
 import { CollisionModal, NewClientModal, Toast } from './components/Modals';
 
 const PREFS = 'projectwo-crm.prefs';
@@ -34,12 +36,14 @@ export default function App() {
   const { session, ready } = auth;
   if (!ready) return <Splash />;
   if (remote && !session) return <Auth auth={auth} />;
+  if (session?.role === 'caller') return <CallerApp key={session.user.id} session={session} auth={auth} />;
   return <Crm key={session?.user?.id || 'local'} session={session} auth={auth} />;
 }
 
 function Crm({ session, auth }) {
   const [accounts, setAccounts] = useState(false);
   const [profile, setProfile] = useState(false);
+  const [callersOpen, setCallersOpen] = useState(false);
   const prefs = useMemo(loadPrefs, []);
   const uid = session?.user?.id;
   const [me, setMe] = useState(remote ? uid : prefs.me ?? 'marek');
@@ -65,7 +69,7 @@ function Crm({ session, auth }) {
   const { patch } = store;
   const clients = useMemo(() => store.clients.map(fixStage), [store.clients]);
   // V týmu jsou jen lidé s platným účtem — odebraní členové ani staré profily se nezobrazují.
-  const accountIds = useMemo(() => new Set(auth.accounts.users.map((u) => userIdOf(u.name))), [auth.accounts.users]);
+  const accountIds = useMemo(() => new Set(auth.accounts.users.filter((u) => u.role !== 'caller').map((u) => userIdOf(u.name))), [auth.accounts.users]);
   setTeam(remote ? store.team.filter((m) => accountIds.has(m.id)) : store.team); // registr pro memberOf() v celé aplikaci
   const team = getTeam();
   // V ostrém režimu vystupuje každý za sebe; přepnout se lze jen na AI agenta bez vlastního účtu.
@@ -298,6 +302,11 @@ function Crm({ session, auth }) {
                   <Avatar id={uid} size={26} /> <Palette size={14} className="text-zinc-400" />
                 </button>
                 {admin && (
+                  <button className="btn-ghost !px-2.5" onClick={() => setCallersOpen(true)} title="Cold calleři" aria-label="Cold calleři">
+                    <PhoneCall size={16} /> <span className="hidden text-xs font-semibold xl:inline">Calleři</span>
+                  </button>
+                )}
+                {admin && (
                   <button className="btn-ghost !px-2.5 !text-brand" onClick={() => setAccounts(true)} title="Správa týmu (admin)" aria-label="Správa týmu">
                     <UserCog size={16} /> <span className="hidden text-xs font-semibold uppercase tracking-wider xl:inline">Admin</span>
                   </button>
@@ -452,6 +461,29 @@ function Crm({ session, auth }) {
       </AnimatePresence>
       <AnimatePresence>
         {profile && <ProfileModal key="profile" session={session} auth={auth} onUpdate={(p) => store.updateProfile(uid, p)} onClose={() => setProfile(false)} notify={notify} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {callersOpen && admin && (
+          <CallersAdmin
+            key="callers"
+            session={session}
+            auth={auth}
+            notify={notify}
+            onClose={() => setCallersOpen(false)}
+            onTakeOver={async (c, callerName) => {
+              const dup = clients.find((x) => norm(x.name) === norm(c.name) && (!c.company || norm(x.company) === norm(c.company)));
+              if (dup && !window.confirm(`${c.name} už v CRM je (${memberOf(dup.owner)?.name || 'volný lead'}). Přesto přidat?`)) return false;
+              store.add({
+                id: crypto.randomUUID(), name: c.name, title: 'Kontakt', company: c.company || '', industry: 'Cold call',
+                region: 'CZ', country: 'CZ', owner: me, stage: c.stage, pkg: 'business', value: 20000, currency: 'CZK',
+                updated: today(), messages: [], linkedin: c.linkedin || '', caller: callerName,
+                notes: [`Lead od callera: ${callerName}`, c.phone && `Telefon: ${c.phone}`, c.notes].filter(Boolean).join('\n'),
+              });
+              notify(`${c.name} převzat do CRM`);
+              return true;
+            }}
+          />
+        )}
       </AnimatePresence>
       <AnimatePresence>
         {accounts && admin && <AdminModal key="accounts" session={session} auth={auth} clients={clients} onRemoveMember={store.removeMember} onClose={() => setAccounts(false)} notify={notify} />}

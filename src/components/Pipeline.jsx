@@ -94,6 +94,7 @@ function ClientCard({ client, currency, dragging, me, onOpen, onBuild, onDragSta
           <PkgPill id={client.pkg} />
           <RegionPill region={client.region} country={client.country} />
           <BuildBadge client={client} />
+          {client.caller && <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-sky-400/10 px-2 py-0.5 text-[11px] font-medium text-sky-300 ring-1 ring-inset ring-sky-400/30">Caller: {client.caller}</span>}
         </div>
         <div className={`mt-3 flex items-center justify-between border-t pt-2.5 ${taken ? 'border-red-400/20' : 'border-white/[0.06]'}`}>
           <Owner id={client.owner} />

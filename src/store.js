@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SEED_CLIENTS, TEAM } from './data';
 import { today } from './lib';
+import { verifyCallerAccess } from './callers';
 import { decryptData, encryptData, forgetDevice, newDataKey, openSession, openToken, sealSession, sealToken, userId } from './auth';
 
 /* Týmový režim: data žijí zašifrovaná v souboru crm.json na samostatné větvi tohoto repozitáře.
@@ -74,7 +75,7 @@ export async function verifyAccess(token) {
 const dataPath = `/repos/${APP_REPO}/contents/${FILE}`;
 
 const usersPath = `/repos/${APP_REPO}/contents/users.json`;
-const usersFile = (users) => JSON.stringify({ v: 3, users }, null, 2);
+const usersFile = (users, extra = {}) => JSON.stringify({ v: 3, users, ...(extra.callerToken ? { callerToken: extra.callerToken } : {}) }, null, 2);
 
 /* Zapíše na větev crm-data úplně nový stav (účty + zašifrovaná data) jako commit bez historie
    a větev na něj přesune. Staré zápisy včetně starých účtů tím z větve zmizí. */
@@ -107,7 +108,7 @@ export async function loadAccounts(token) {
     if (!res.ok) return { users: [], sha: null, error: true };
     const file = await res.json();
     const parsed = JSON.parse(decode(file.content));
-    return { users: Array.isArray(parsed.users) ? parsed.users : [], sha: file.sha };
+    return { users: Array.isArray(parsed.users) ? parsed.users : [], callerToken: parsed.callerToken || null, sha: file.sha };
   } catch {
     return { users: [], sha: null, error: true };
   }
@@ -119,12 +120,14 @@ export async function saveAccounts(token, change) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const current = await loadAccounts(token);
     if (current.error) throw new Error('Nepodařilo se načíst účty. Zkuste to znovu.');
-    const users = change(current.users);
+    // Změna vrací buď nový seznam účtů, nebo { users, callerToken }.
+    const out = change(current.users, current);
+    const next = Array.isArray(out) ? { users: out, callerToken: current.callerToken } : { callerToken: current.callerToken, ...out };
     res = await call(token, usersPath, {
       method: 'PUT',
-      body: JSON.stringify({ message: 'CRM: aktualizace účtů', content: encode(usersFile(users)), branch: DATA_BRANCH, ...(current.sha ? { sha: current.sha } : {}) }),
+      body: JSON.stringify({ message: 'CRM: aktualizace účtů', content: encode(usersFile(next.users, next)), branch: DATA_BRANCH, ...(current.sha ? { sha: current.sha } : {}) }),
     });
-    if (res.ok) return { users, sha: (await res.json()).content.sha };
+    if (res.ok) return { ...next, sha: (await res.json()).content.sha };
     if (res.status !== 409 && res.status !== 422) break;
   }
   await need(res, 'uložení účtů', token);
@@ -153,15 +156,23 @@ export async function securityReset({ session, newToken, members }) {
   const k = newDataKey();
   const secret = JSON.stringify({ t, k });
   const users = await Promise.all(members.map(async (m) => ({ ...(await sealToken(m.name, m.password, secret)), admin: Boolean(m.admin) })));
-  await writeFreshBranch(t, { [FILE]: await encryptData(k, JSON.stringify(data)), 'users.json': usersFile(users) }, 'CRM: bezpečnostní reset');
-  return { token: t, key: k, users, removedClients: data.clients.filter((c, i) => current.clients[i]?.owner && !c.owner).length };
+  // Cold calleři zůstávají: jejich přístup je zvlášť, jen klíče pro adminy přešifrujeme novým hlavním klíčem.
+  const accountsNow = await loadAccounts(t);
+  const reseal = async (text) => (text ? encryptData(k, await decryptData(session.key, text)) : null);
+  const callers = await Promise.all(accountsNow.users.filter((u) => u.role === 'caller').map(async (u) => ({ ...u, ck: await reseal(u.ck) })));
+  const callerToken = await reseal(accountsNow.callerToken);
+  users.push(...callers);
+  await writeFreshBranch(t, { [FILE]: await encryptData(k, JSON.stringify(data)), 'users.json': usersFile(users, { callerToken }) }, 'CRM: bezpečnostní reset');
+  return { token: t, key: k, users, callerToken, removedClients: data.clients.filter((c, i) => current.clients[i]?.owner && !c.owner).length };
 }
 
 const BAD_LOGIN = 'Nesprávné jméno nebo heslo.';
 const sameUser = (a, b) => userId(a) === userId(b);
 
 /* Admin spravuje členy. Starší instalace bez označení: adminem je první založený účet. */
-export const withAdmin = (users) => (users.some((u) => u.admin) ? users : users.map((u, i) => (i === 0 ? { ...u, admin: true } : u)));
+export const withAdmin = (users) => (users.some((u) => u.admin) ? users : users.map((u, i) => (i === 0 && u.role !== 'caller' ? { ...u, admin: true } : u)));
+export const isCaller = (u) => u?.role === 'caller';
+const verifyFor = (role, token) => (role === 'caller' ? verifyCallerAccess(token) : verifyAccess(token));
 export const isAdmin = (accounts, id) => withAdmin(accounts.users).some((u) => u.admin && userId(u.name) === id);
 
 /* Ochrana proti zkoušení hesel v aplikaci: po 5 chybách pauza, která se prodlužuje. */
@@ -208,7 +219,7 @@ export function useSession() {
       // Účet mezitím odebraný (nebo reset) = relace neplatí.
       if (valid && loaded.users.some((u) => userId(u.name) === saved.user.id)) {
         try {
-          await verifyAccess(saved.token);
+          await verifyFor(saved.role, saved.token);
           setSession(saved);
         } catch {
           clearStoredSession();
@@ -221,8 +232,8 @@ export function useSession() {
     })();
   }, []);
 
-  const start = useCallback(async (name, token, key, remember = false) => {
-    const s = { token, key, user: { id: userId(name), name: name.trim() } };
+  const start = useCallback(async (name, token, key, remember = false, role = 'team') => {
+    const s = { token, key, role, user: { id: userId(name), name: name.trim() } };
     try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch { /* jen v paměti */ }
     if (remember) {
       try { localStorage.setItem(REMEMBER_KEY, await sealSession({ ...s, expires: Date.now() + REMEMBER_DAYS * 864e5 })); } catch { /* bez zapamatování */ }
@@ -245,8 +256,9 @@ export function useSession() {
       throw new Error(BAD_LOGIN);
     }
     setLock({ fails: 0, until: 0 });
-    await verifyAccess(secret.t);
-    await start(entry.name, secret.t, secret.k, remember);
+    const role = secret.role === 'caller' ? 'caller' : 'team';
+    await verifyFor(role, secret.t);
+    await start(entry.name, secret.t, secret.k, remember, role);
   }, [accounts, start]);
 
   const signOut = useCallback((message = '') => {
@@ -256,10 +268,10 @@ export function useSession() {
   }, []);
 
   /* Po bezpečnostním resetu: odhlásí všechna zařízení tohoto prohlížeče a přihlásí znovu. */
-  const restart = useCallback(async (name, token, key, users) => {
+  const restart = useCallback(async (name, token, key, users, callerToken = null) => {
     clearStoredSession();
     forgetDevice();
-    setAccounts({ users, sha: null });
+    setAccounts({ users, callerToken, sha: null });
     await start(name, token, key, false);
   }, [start]);
 

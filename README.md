@@ -30,6 +30,16 @@ React 18 · Vite · Tailwind CSS · Framer Motion · GitHub Pages + GitHub API
 - **Bezpečnostní reset** (Správa týmu, dole): nový GitHub token, nový klíč dat, nová hesla, jen vybraní členové. Historie dat na větvi `crm-data` se smaže, klienti odebraných členů se uvolní. Po resetu je potřeba na GitHubu **smazat starý token** — až pak je odebraný člen odříznutý úplně.
 - **Můj profil** (ikona palety) — zobrazované jméno, role, barva, avatar, rozložení dashboardu, změna hesla.
 
+## Cold calleři
+
+Caller se přihlašuje na stejné adrese jako tým, ale vidí jen vlastní klienty ve fázích „Chtějí návrh“ a „Jdou na schůzku“ a svůj profil (jméno, příjmení, věk, kraj a město, telefon, číslo účtu pro výplaty, fotka).
+
+- **Oddělená data:** každý caller má vlastní šifrovací klíč a soubor `callers/<id>.json` v soukromém repozitáři `projectwo-callers`. Data týmu ani ostatních callerů rozšifrovat nemůže.
+- **Oddělený token:** calleři zapisují tokenem, který vidí jen repozitář callerů — k webu ani k datům týmu se nedostanou.
+- **Admin** (tlačítko „Calleři“) zakládá účty, vidí profily a čísla účtů, nastavuje hesla a přebírá klienty callerů do CRM (karta pak nese štítek „Caller: …“).
+- **Nastavení (jednou):** založit soukromý repozitář `projectwo-callers`, přidat ho do tokenu týmu a vytvořit druhý token jen pro tento repozitář (Contents: Read and write), který se vloží v „Calleři“.
+- Po odebrání callera vyměňte token callerů („Vyměnit token callerů“), jinak by mohl dál zapisovat (ne číst) do repozitáře callerů.
+
 ## Jak přihlášení a šifrování funguje
 
 Bez serveru není kde heslo ověřit, proto heslo slouží jako šifrovací klíč:

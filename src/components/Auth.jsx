@@ -258,7 +258,7 @@ function SecurityReset({ session, auth, users, onDone }) {
     try {
       const done = await securityReset({ session, newToken: token, members: kept });
       setResult({ kept: kept.map((r) => ({ name: r.name, password: r.password })), removed, freed: done.removedClients });
-      await auth.restart(session.user.name, done.token, done.key, done.users);
+      await auth.restart(session.user.name, done.token, done.key, done.users, done.callerToken);
       onDone?.();
     } catch (err) {
       setError(err.message || 'Reset se nepodařil. Data zůstala beze změny.');
@@ -336,7 +336,8 @@ function SecurityReset({ session, auth, users, onDone }) {
 
 /* Správa týmu — jen pro admina: členové, hesla, admin práva, bezpečnostní reset. */
 export function AdminModal({ session, auth, clients, onRemoveMember, onClose, notify }) {
-  const users = withAdmin(auth.accounts.users);
+  // Cold calleři mají vlastní správu; tady jen tým.
+  const users = withAdmin(auth.accounts.users).filter((u) => u.role !== 'caller');
   const admins = users.filter((u) => u.admin).length;
   const [f, setF] = useState({ name: '', password: '', admin: false });
   const [resetFor, setResetFor] = useState(null);
