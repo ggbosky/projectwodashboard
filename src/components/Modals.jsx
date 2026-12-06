@@ -116,7 +116,7 @@ export function NewClientModal({ clients, me, onClose, onSubmit }) {
           <div>
             <div className="flex items-center gap-2 text-xs text-sky-400"><LinkedInGlyph size={13} /> Import z LinkedInu</div>
             <h3 className="mt-1 font-display text-2xl font-semibold tracking-tight">
-              Nový <span className="font-serif text-[1.15em] font-normal italic text-brand">klient</span>
+              Nový <span className="text-brand">klient</span>
             </h3>
           </div>
           <button type="button" onClick={onClose} className="btn-ghost !p-2" aria-label="Zavřít"><X size={16} /></button>

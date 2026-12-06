@@ -134,7 +134,7 @@ function Login({ auth }) {
   return (
     <Frame>
       <h1 className="mt-7 font-display text-3xl font-semibold leading-tight tracking-tight">
-        Vítejte <span className="font-serif text-[1.12em] font-normal italic text-brand">zpět</span>.
+        Vítejte <span className="text-brand">zpět</span>.
       </h1>
       <p className="mt-1.5 flex items-center gap-1.5 text-sm text-zinc-500"><Lock size={13} /> Interní nástroj — jen pro členy týmu.</p>
       {auth.notice && <p className="mt-4 rounded-xl border border-amber-300/30 bg-amber-400/10 px-3 py-2 text-sm text-amber-100">{auth.notice}</p>}
@@ -186,7 +186,7 @@ function Setup({ auth }) {
   return (
     <Frame wide>
       <h1 className="mt-7 font-display text-3xl font-semibold leading-tight tracking-tight">
-        První <span className="font-serif text-[1.12em] font-normal italic text-brand">nastavení</span>
+        První <span className="text-brand">nastavení</span>
       </h1>
       <p className="mt-1.5 text-sm leading-relaxed text-zinc-500">Děláte jen jednou. Stanete se adminem a účty dalším členům založíte v aplikaci.</p>
       <form onSubmit={submit} className="mt-6 space-y-4">
@@ -399,7 +399,7 @@ export function AdminModal({ session, auth, clients, onRemoveMember, onClose, no
           <div>
             <div className="flex items-center gap-1.5 text-xs font-medium text-brand"><ShieldCheck size={13} /> Admin</div>
             <h3 className="mt-1 font-display text-2xl font-semibold tracking-tight">
-              Správa <span className="font-serif text-[1.15em] font-normal italic text-brand">týmu</span>
+              Správa <span className="text-brand">týmu</span>
             </h3>
           </div>
           <button onClick={onClose} className="btn-ghost !p-2" aria-label="Zavřít"><X size={16} /></button>

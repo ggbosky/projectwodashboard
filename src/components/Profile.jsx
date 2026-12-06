@@ -67,7 +67,7 @@ export default function ProfileModal({ session, auth, onUpdate, onClose, notify 
             <Avatar id={me.id} size={48} />
             <div>
               <h3 className="font-display text-2xl font-semibold leading-tight tracking-tight">
-                Můj <span className="font-serif text-[1.15em] font-normal italic text-brand">profil</span>
+                Můj <span className="text-brand">profil</span>
               </h3>
               <p className="text-xs text-zinc-500">Přihlašovací jméno: {session.user.name} · změny se ukládají hned</p>
             </div>

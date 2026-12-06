@@ -10,7 +10,6 @@ export default {
       fontFamily: {
         sans: ['"Inter Variable"', 'Inter', 'system-ui', 'sans-serif'],
         display: ['"Inter Tight Variable"', '"Inter Tight"', 'system-ui', 'sans-serif'],
-        serif: ['"Instrument Serif"', 'Georgia', 'serif'],
       },
     },
   },

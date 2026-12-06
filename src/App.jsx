@@ -317,7 +317,7 @@ function Crm({ session, auth }) {
           <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
             <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-zinc-500">{my ? `Ahoj, ${my.name} · ` : ''}Interní přehled studia</p>
             <h1 className="mt-2 font-display text-4xl font-semibold leading-[1.02] tracking-[-0.03em] sm:text-5xl">
-              Každý lead má <span className="font-serif text-[1.12em] font-normal italic tracking-normal text-brand">svého</span> člověka.
+              Každý lead má <span className="text-brand">svého</span> člověka.
             </h1>
           </motion.div>
           <Segmented
@@ -337,7 +337,7 @@ function Crm({ session, auth }) {
         {myPrefs.team !== false && (
           <>
         <div className="mt-10 flex items-baseline justify-between">
-          <h2 className="font-display text-xl font-semibold tracking-tight">Tým <span className="font-serif text-[1.15em] font-normal italic text-zinc-400">Project Two</span></h2>
+          <h2 className="font-display text-xl font-semibold tracking-tight">Tým <span className="text-zinc-400">Project Two</span></h2>
           {ownerFilter && (
             <button onClick={() => setOwnerFilter(null)} className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-white">
               <X size={12} /> Zrušit filtr: {memberOf(ownerFilter).name}
@@ -351,7 +351,7 @@ function Crm({ session, auth }) {
         {/* Pipeline toolbar */}
         <div className="mt-12 flex flex-wrap items-center gap-3">
           <h2 className="mr-auto font-display text-xl font-semibold tracking-tight">
-            LinkedIn <span className="font-serif text-[1.15em] font-normal italic text-zinc-400">pipeline</span>
+            LinkedIn <span className="text-zinc-400">pipeline</span>
             <span className="num ml-2 text-sm font-normal text-zinc-500">{visible.length} klientů</span>
           </h2>
 
