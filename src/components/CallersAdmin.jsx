@@ -140,8 +140,15 @@ export default function CallersAdmin({ session, auth, onTakeOver, onClose, notif
     const t = tokenInput.trim();
     if (t === session.token) throw new Error('Tohle je token týmu. Calleři musí mít vlastní token jen pro repozitář callerů.');
     await verifyCallerAccess(t);
-    const team = await fetch(`https://api.github.com/repos/${import.meta.env.VITE_APP_REPO}`, { headers: { Authorization: `Bearer ${t}` }, cache: 'no-store' });
-    if (team.ok && (await team.json()).permissions?.push) throw new Error('Tento token má přístup i k repozitáři s webem. Pro callery vytvořte token, který vidí jen repozitář callerů.');
+    // Zkušební zápis do repozitáře s webem (nepřipojený blob, nic nemění). U veřejného repozitáře
+    // GitHub v `permissions` hlásí práva účtu, ne tokenu, takže to jde poznat jen pokusem.
+    const probe = await fetch(`https://api.github.com/repos/${import.meta.env.VITE_APP_REPO}/git/blobs`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${t}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+      body: JSON.stringify({ content: 'probe', encoding: 'utf-8' }),
+    });
+    if (probe.ok) throw new Error('Tento token smí zapisovat i do repozitáře s webem. Pro callery vytvořte token, který vidí jen repozitář callerů.');
     const enc = await encryptData(session.key, t);
     auth.setAccounts(await saveAccounts(session.token, (users) => ({ users, callerToken: enc })));
     setTokenInput('');
