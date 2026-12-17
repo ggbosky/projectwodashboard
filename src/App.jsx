@@ -67,9 +67,16 @@ function Crm({ session, auth }) {
 
   const store = useCrm(session, (text) => notify(text, true), auth.accounts, () => auth.signOut('Přístup byl změněn (bezpečnostní reset nebo nový token). Přihlaste se znovu.'));
   const { patch } = store;
-  const clients = useMemo(() => store.clients.map(fixStage), [store.clients]);
   // V týmu jsou jen lidé s platným účtem — odebraní členové ani staré profily se nezobrazují.
   const accountIds = useMemo(() => new Set(auth.accounts.users.filter((u) => u.role !== 'caller').map((u) => userIdOf(u.name))), [auth.accounts.users]);
+  // Klienti odebraných členů se ukazují jako volní (a jejich zábor návrhu zmizí), dokud je někdo nepřevezme.
+  const clients = useMemo(() => store.clients.map((c) => {
+    const x = fixStage(c);
+    if (!remote) return x;
+    const owner = x.owner && accountIds.has(x.owner) ? x.owner : null;
+    const building = x.building && accountIds.has(x.building) ? x.building : null;
+    return owner === x.owner && building === x.building ? x : { ...x, owner, building };
+  }), [store.clients, accountIds]);
   setTeam(remote ? store.team.filter((m) => accountIds.has(m.id)) : store.team); // registr pro memberOf() v celé aplikaci
   const team = getTeam();
   // V ostrém režimu vystupuje každý za sebe; přepnout se lze jen na AI agenta bez vlastního účtu.
