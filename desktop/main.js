@@ -66,6 +66,10 @@ function createWindow() {
     if (isMain && code !== -3 && isAppUrl(url)) win.loadURL(offlinePage);
   });
 
+  // Aplikace nic z toho nepotřebuje — všechny žádosti o oprávnění zamítneme.
+  win.webContents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+  win.webContents.on('will-attach-webview', (e) => e.preventDefault());
+
   win.loadURL(APP_URL);
 }
 

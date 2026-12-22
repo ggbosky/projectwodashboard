@@ -5,7 +5,12 @@ import '@fontsource-variable/inter-tight';
 import './index.css';
 import App from './App';
 
-createRoot(document.getElementById('root')).render(<App />);
+// Ochrana proti clickjackingu: v cizím <iframe> se aplikace nespustí.
+if (window.top !== window.self) {
+  document.body.textContent = 'Project Two CRM nelze otevřít uvnitř jiné stránky.';
+} else {
+  createRoot(document.getElementById('root')).render(<App />);
+}
 
 // Instalovatelná aplikace (Chrome / Edge → „Nainstalovat“). Výzvu si schováme pro tlačítko na přihlášení.
 window.addEventListener('beforeinstallprompt', (e) => {

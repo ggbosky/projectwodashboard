@@ -49,6 +49,23 @@ Bez serveru není kde heslo ověřit, proto heslo slouží jako šifrovací klí
 
 Omezení bez serveru: `users.json` je veřejně čitelný a hesla z něj jde zkoušet offline, takže síla hesel je hlavní ochrana. Admin práva hlídá aplikace, ne server — všichni členové sdílejí stejný přístup k datům.
 
+## Bezpečnostní kontrola (prosinec 2026)
+
+| Oblast | Stav |
+|---|---|
+| Tokeny / klíče v kódu a historii Gitu | žádné |
+| Databáze | data i účty šifrované (AES-256-GCM, PBKDF2); veřejný je jen zašifrovaný obsah |
+| Debug režim, source mapy, `console.log` v sestavení | žádné |
+| Zranitelné závislosti (`npm audit`) | 0 |
+| XSS | React escapuje výstup; žádné `innerHTML`; CSP povoluje jen vlastní skripty a GitHub API |
+| Clickjacking | aplikace se v cizím `<iframe>` nespustí |
+| Odkazy a fotky z dat | jen ověřené `https://` odkazy a vložené obrázky `data:image/…` |
+| Přihlášení | silná hesla, zámek po 5 pokusech, odhlášení po 8 h nečinnosti (bez „zapamatovat“) |
+| GitHub Actions | akce připnuté na přesné commity, minimální oprávnění pro každý krok |
+| Desktopová aplikace | izolovaný kontext, sandbox, žádná oprávnění zařízení, žádná navigace mimo CRM |
+
+Co aplikace bez serveru vyřešit nemůže: `users.json` je veřejně čitelný (hesla jde zkoušet offline — proto přísná pravidla na hesla) a admin práva hlídá klient. Po odchodu člena je nutný bezpečnostní reset s novým tokenem.
+
 ## Jak ukládání funguje
 
 - Každé uložení je commit na větvi `crm-data`, takže historie změn je v Gitu.

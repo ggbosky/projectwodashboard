@@ -233,7 +233,7 @@ export function useSession() {
   }, []);
 
   const start = useCallback(async (name, token, key, remember = false, role = 'team') => {
-    const s = { token, key, role, user: { id: userId(name), name: name.trim() } };
+    const s = { token, key, role, remember: Boolean(remember), user: { id: userId(name), name: name.trim() } };
     try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch { /* jen v paměti */ }
     if (remember) {
       try { localStorage.setItem(REMEMBER_KEY, await sealSession({ ...s, expires: Date.now() + REMEMBER_DAYS * 864e5 })); } catch { /* bez zapamatování */ }
@@ -274,6 +274,22 @@ export function useSession() {
     setAccounts({ users, callerToken, sha: null });
     await start(name, token, key, false);
   }, [start]);
+
+  // Nezapamatované přihlášení vyprší po 8 hodinách bez práce (třeba když někdo zapomene odejít od cizího PC).
+  useEffect(() => {
+    if (!session || session.remember) return undefined;
+    const KEY = 'projectwo-crm.active';
+    const touch = () => { try { sessionStorage.setItem(KEY, String(Date.now())); } catch { /* nic */ } };
+    touch();
+    const events = ['pointerdown', 'keydown'];
+    events.forEach((e) => window.addEventListener(e, touch, { passive: true }));
+    const timer = setInterval(() => {
+      let last = Date.now();
+      try { last = Number(sessionStorage.getItem(KEY)) || last; } catch { /* nic */ }
+      if (Date.now() - last > 8 * 3600e3) signOut('Odhlášeno po 8 hodinách nečinnosti.');
+    }, 60e3);
+    return () => { clearInterval(timer); events.forEach((e) => window.removeEventListener(e, touch)); };
+  }, [session, signOut]);
 
   return { session, ready, accounts, setAccounts, signIn, signOut, start, restart, notice };
 }

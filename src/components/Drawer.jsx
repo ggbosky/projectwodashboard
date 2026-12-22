@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ExternalLink, Hammer, Send, Trash2, X } from 'lucide-react';
 import { PACKAGES, STAGES } from '../data';
-import { getTeam, fromCZK, memberOf, money, shortDate, today, toCZK } from '../lib';
+import { safeUrl, getTeam, fromCZK, memberOf, money, shortDate, today, toCZK } from '../lib';
 import { Avatar, LinkedInGlyph, RegionPill, Segmented } from './ui';
 import { BUILD_STAGE, builderOf } from './Pipeline';
 
@@ -72,14 +72,14 @@ export default function Drawer({ client, me, onUpdate, onStage, onAssign, onBuil
               <p className="mt-1 text-sm text-zinc-400">
                 {client.title}{client.company && <> · <span className="text-zinc-200">{client.company}</span></>}
               </p>
-              <a
-                href={`https://${client.linkedin}`}
+              {safeUrl(client.linkedin) && <a
+                href={safeUrl(client.linkedin)}
                 target="_blank"
                 rel="noreferrer"
                 className="mt-3 inline-flex items-center gap-1.5 text-xs text-sky-400 hover:text-sky-300"
               >
                 <LinkedInGlyph size={13} /> {client.linkedin} <ExternalLink size={11} />
-              </a>
+              </a>}
             </div>
             <button onClick={onClose} className="btn-ghost !p-2" aria-label="Zavřít"><X size={16} /></button>
           </div>

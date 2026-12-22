@@ -23,6 +23,22 @@ export const pkgOf = (id) => PACKAGES.find((p) => p.id === id);
 export const shortDate = (iso) => new Date(iso).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric' });
 export const today = () => new Date().toISOString().slice(0, 10);
 
+/* Bezpečný externí odkaz z textu zadaného uživatelem: jen http(s) a skutečná doména. */
+export function safeUrl(raw) {
+  const v = (raw || '').trim();
+  if (!v) return null;
+  try {
+    const u = new URL(/^https?:\/\//i.test(v) ? v : `https://${v}`);
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password || !u.hostname.includes('.')) return null;
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+
+/* Fotka z dat: jen vložený obrázek (data:image/…), žádná vzdálená adresa. */
+export const safePhoto = (src) => (typeof src === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(src) && src.length < 400000 ? src : null);
+
 // Normalizace pro porovnání: bez diakritiky, právních forem a interpunkce.
 export function norm(s = '') {
   return s

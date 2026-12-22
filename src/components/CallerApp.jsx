@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Camera, CheckCircle2, CircleUserRound, Inbox, LoaderCircle, LogOut, Phone, Plus, Send, Trash2, UserRound, X } from 'lucide-react';
 import { STAGES } from '../data';
-import { shortDate, today } from '../lib';
+import { safePhoto, shortDate, today } from '../lib';
 import { CALLER_STAGES, REGIONS, accountProblem, fullName, loadCaller, profileMissing, resizePhoto, saveCaller } from '../callers';
 import { ErrorBox } from './Auth';
 import { Shell, Toast } from './Modals';
@@ -11,7 +11,7 @@ import { LinkedInGlyph, Logo } from './ui';
 const stageInfo = (id) => STAGES.find((s) => s.id === id);
 
 export function CallerAvatar({ profile, name, size = 32 }) {
-  if (profile?.photo) return <img src={profile.photo} alt="" className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />;
+  if (safePhoto(profile?.photo)) return <img src={safePhoto(profile.photo)} alt="" className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />;
   const initials = (fullName(profile, name) || '?').split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   return (
     <span className="inline-flex shrink-0 items-center justify-center rounded-full bg-brand/20 font-display font-semibold text-brand" style={{ width: size, height: size, fontSize: size * 0.38 }}>
@@ -75,8 +75,8 @@ function ProfileModal({ profile, name, onSave, onClose, firstTime }) {
         </div>
 
         <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div><label className="label" htmlFor="cp-first">Jméno</label><input id="cp-first" className="field" required autoComplete="given-name" value={f.first} onChange={set('first')} /></div>
-          <div><label className="label" htmlFor="cp-last">Příjmení</label><input id="cp-last" className="field" required autoComplete="family-name" value={f.last} onChange={set('last')} /></div>
+          <div><label className="label" htmlFor="cp-first">Jméno</label><input id="cp-first" maxLength={40} className="field" required autoComplete="given-name" value={f.first} onChange={set('first')} /></div>
+          <div><label className="label" htmlFor="cp-last">Příjmení</label><input id="cp-last" maxLength={40} className="field" required autoComplete="family-name" value={f.last} onChange={set('last')} /></div>
           <div><label className="label" htmlFor="cp-age">Věk</label><input id="cp-age" className="field num" required type="number" min="15" max="99" inputMode="numeric" value={f.age} onChange={set('age')} /></div>
           <div>
             <label className="label" htmlFor="cp-region">Kraj</label>
@@ -85,12 +85,12 @@ function ProfileModal({ profile, name, onSave, onClose, firstTime }) {
               {REGIONS.map((r) => <option key={r} value={r} className="bg-ink-900">{r}</option>)}
             </select>
           </div>
-          <div><label className="label" htmlFor="cp-city">Město (nepovinné)</label><input id="cp-city" className="field" autoComplete="address-level2" value={f.city} onChange={set('city')} /></div>
-          <div><label className="label" htmlFor="cp-phone">Telefon</label><input id="cp-phone" className="field" type="tel" autoComplete="tel" value={f.phone} onChange={set('phone')} /></div>
-          <div className="sm:col-span-2"><label className="label" htmlFor="cp-email">E-mail (nepovinné)</label><input id="cp-email" className="field" type="email" autoComplete="email" value={f.email} onChange={set('email')} /></div>
+          <div><label className="label" htmlFor="cp-city">Město (nepovinné)</label><input id="cp-city" maxLength={60} className="field" autoComplete="address-level2" value={f.city} onChange={set('city')} /></div>
+          <div><label className="label" htmlFor="cp-phone">Telefon</label><input id="cp-phone" maxLength={30} className="field" type="tel" autoComplete="tel" value={f.phone} onChange={set('phone')} /></div>
+          <div className="sm:col-span-2"><label className="label" htmlFor="cp-email">E-mail (nepovinné)</label><input id="cp-email" maxLength={80} className="field" type="email" autoComplete="email" value={f.email} onChange={set('email')} /></div>
           <div className="sm:col-span-2">
             <label className="label" htmlFor="cp-account">Číslo účtu pro výplaty</label>
-            <input id="cp-account" className="field num font-mono" required placeholder="123456789/0800" autoComplete="off" value={f.account} onChange={set('account')} />
+            <input id="cp-account" maxLength={50} className="field num font-mono" required placeholder="123456789/0800" autoComplete="off" value={f.account} onChange={set('account')} />
             <p className="mt-1.5 text-xs text-zinc-500">Kontroluje se překlep. Vidíte ho jen vy a admini týmu, uložené je zašifrovaně.</p>
           </div>
         </div>
@@ -134,11 +134,11 @@ function ClientModal({ client, onSave, onDelete, onClose }) {
         </div>
         {locked && <p className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-sm text-emerald-200"><CheckCircle2 size={15} /> Předáno týmu {shortDate(client.handedOver.date)} — dál ho řeší tým.</p>}
         <fieldset disabled={locked} className="mt-5 space-y-4">
-          <div><label className="label" htmlFor="cc-name">Jméno *</label><input id="cc-name" className="field" autoFocus={isNew} value={f.name} onChange={set('name')} /></div>
-          <div><label className="label" htmlFor="cc-company">Firma (nepovinné)</label><input id="cc-company" className="field" value={f.company} onChange={set('company')} /></div>
+          <div><label className="label" htmlFor="cc-name">Jméno *</label><input id="cc-name" maxLength={80} className="field" autoFocus={isNew} value={f.name} onChange={set('name')} /></div>
+          <div><label className="label" htmlFor="cc-company">Firma (nepovinné)</label><input id="cc-company" maxLength={80} className="field" value={f.company} onChange={set('company')} /></div>
           <div className="grid grid-cols-2 gap-3">
-            <div><label className="label" htmlFor="cc-phone">Telefon</label><input id="cc-phone" className="field" type="tel" value={f.phone} onChange={set('phone')} /></div>
-            <div><label className="label" htmlFor="cc-li">LinkedIn / web</label><input id="cc-li" className="field" value={f.linkedin} onChange={set('linkedin')} /></div>
+            <div><label className="label" htmlFor="cc-phone">Telefon</label><input id="cc-phone" maxLength={30} className="field" type="tel" value={f.phone} onChange={set('phone')} /></div>
+            <div><label className="label" htmlFor="cc-li">LinkedIn / web</label><input id="cc-li" maxLength={200} className="field" value={f.linkedin} onChange={set('linkedin')} /></div>
           </div>
           <div>
             <span className="label">Fáze</span>
@@ -156,7 +156,7 @@ function ClientModal({ client, onSave, onDelete, onClose }) {
               })}
             </div>
           </div>
-          <div><label className="label" htmlFor="cc-notes">Poznámky z hovoru</label><textarea id="cc-notes" className="field min-h-[100px] resize-y" placeholder="Co chtějí, kdy volat, termín schůzky…" value={f.notes} onChange={set('notes')} /></div>
+          <div><label className="label" htmlFor="cc-notes">Poznámky z hovoru</label><textarea id="cc-notes" maxLength={2000} className="field min-h-[100px] resize-y" placeholder="Co chtějí, kdy volat, termín schůzky…" value={f.notes} onChange={set('notes')} /></div>
         </fieldset>
         <div className="mt-4"><ErrorBox>{error}</ErrorBox></div>
         {!locked && (
